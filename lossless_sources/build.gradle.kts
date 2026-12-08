@@ -11,27 +11,28 @@ plugins {
 }
 
 spotubePlugin {
-    name = "Lossless Sources"
-    // The release workflow tags the release with this value, and the plugin's
-    // update check compares installed copies against that tag.
-    version = "2.1.1"
-    apiVersion = "0.1.0"
-    description = "Lossless FLAC audio source for Spotube that needs no account and no configuration. " +
-        "Routes each track to whichever public source can play it: Monochrome first, then any working " +
-        "hifi-api (Tidal) instance, from a source list an hourly probe keeps current. " +
-        "Set Playback > streaming format to FLAC."
-    author = "kipavy"
-    contact = "https://github.com/kipavy/spotube-plugin-lossless-sources/issues"
-    repository = "https://github.com/kipavy/spotube-plugin-lossless-sources"
-    bugs = "https://github.com/kipavy/spotube-plugin-lossless-sources/issues"
+    // LessTube: kipavy's Lossless Sources merged with Spotube's NewPipe YouTube source.
+    // name + author form the plugin id, so this never replaces kipavy's own plugin.
+    name = "LessTube"
+    version = "0.1.0"
+    // 0.2.0 is the host API that exposes NewPipe (Spotube 6.1.0+).
+    apiVersion = "0.2.0"
+    description = "Lossless FLAC first (Monochrome, hifi-api), YouTube via Spotube's NewPipe when no " +
+        "lossless source can play the track. Set Playback > streaming format to FLAC."
+    author = "sourosimbiswas-archstat (built on kipavy and Spotube)"
+    contact = "https://github.com/sourosimbiswas-archstat/spotube-plugin-lesstube/issues"
+    repository = "https://github.com/sourosimbiswas-archstat/spotube-plugin-lesstube"
+    bugs = "https://github.com/sourosimbiswas-archstat/spotube-plugin-lesstube/issues"
     capabilities = listOf(
         PluginCapability.NETWORK_REQUESTS,
         PluginCapability.PERSISTENT_STORAGE,
+        PluginCapability.NEWPIPE,
     )
     abilities = listOf(PluginAbility.AUDIO)
     // No login, so no WebView cookies to read.
     cookieDomains = emptyList()
-    license = "MIT"
+    // The YouTube module is ported from Spotube (AGPL-3.0); kipavy's MIT code allows relicensing.
+    license = "AGPL-3.0-or-later"
 }
 
 kotlin {

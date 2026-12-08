@@ -7,13 +7,13 @@ import net.swiftzer.semver.SemVer
 import org.spotube.plugin_interfaces.plugin_apis.core.CoreAPI
 import org.spotube.plugin_interfaces.plugin_apis.core.PluginUpdateInfo
 
-const val LATEST_RELEASE_URL =
-    "https://api.github.com/repos/kipavy/spotube-plugin-lossless-sources/releases/latest"
-
-/** Nothing to log into. Updates come from this repository's GitHub releases. */
+/**
+ * Nothing to log into. No update source by default: this personal merge has no releases,
+ * and kipavy's would offer to replace it with the lossless-only plugin.
+ */
 class RealCoreAPI(
     private val net: Net,
-    private val latestReleaseUrl: String = LATEST_RELEASE_URL,
+    private val latestReleaseUrl: String? = null,
 ) : CoreAPI {
     override val requiresAuthentication: Boolean = false
 
@@ -22,7 +22,7 @@ class RealCoreAPI(
 
     override suspend fun checkPluginUpdates(currentVersion: SemVer): PluginUpdateInfo? {
         val release = net.getJson(
-            latestReleaseUrl,
+            latestReleaseUrl ?: return null,
             mapOf(
                 "Accept" to "application/vnd.github+json",
                 "X-GitHub-Api-Version" to "2022-11-28",
@@ -58,7 +58,11 @@ class RealCoreAPI(
 }
 
 private val SUPPORT = """
-# Lossless Sources
+# LessTube
+
+A merge of kipavy's Lossless Sources with Spotube's NewPipe YouTube source.
+Lossless sources are tried first; a track none of them can play falls back to
+YouTube through Spotube's NewPipe engine.
 
 Each track is routed to whichever public source can actually play it:
 
@@ -72,9 +76,8 @@ lower quality stream when one is offered.
 
 ## If a track does not play
 
-This plugin is lossless only. A track that no lossless source has will not
-play while it is selected; switch the audio plugin back to the built-in
-YouTube one for that track.
+A track that no lossless source has plays from YouTube instead, at lossy
+quality. If neither has it, nothing plays.
 
 hifi-api instances proxy Tidal with their own account, and Tidal keeps
 blocking those accounts; Monochrome does not depend on one, so it is what plays
@@ -84,6 +87,9 @@ There is nothing to configure. The source list is a file in the repository
 that an hourly probe keeps current, so a source that appears or comes back
 reaches you within the hour without an update.
 
-Report a broken source, or suggest a working one, at
+The lossless source list is kipavy's: report a broken source, or suggest a
+working one, at
 [github.com/kipavy/spotube-plugin-lossless-sources/issues](https://github.com/kipavy/spotube-plugin-lossless-sources/issues).
+Report LessTube bugs (fallback, YouTube matching) at
+[github.com/sourosimbiswas-archstat/spotube-plugin-lesstube/issues](https://github.com/sourosimbiswas-archstat/spotube-plugin-lesstube/issues).
 """.trimIndent()

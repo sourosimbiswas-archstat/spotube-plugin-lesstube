@@ -1,6 +1,7 @@
 package io.github.kipavy.lossless_sources.core
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -21,16 +22,31 @@ import org.spotube.plugin_interfaces.host_apis.HttpResponse
  * abort it. So a transport error comes back as null, like any other answer
  * that is not worth reading.
  */
-class Net(private val http: HttpClientAPI) {
+class Net(
+    private val http: HttpClientAPI,
+    /** Per-request cap, so one dead host can't stall the lookup (user choice: 8s). */
+    private val timeoutMs: Long = REQUEST_TIMEOUT_MS,
+) {
+    /**
+     * Transport errors and timeouts so far. The router compares it before and after a
+     * lookup to tell "network trouble" from "no match" in its log.
+     * shortcut: shared across concurrent lookups, so the log can misattribute when two
+     * tracks resolve at once; make it per-lookup if those logs mislead tuning.
+     */
+    var failures = 0
+        private set
+
     suspend fun request(
         method: HttpMethod,
         url: String,
         headers: Map<String, String> = DEFAULT_HEADERS,
     ): HttpResponse? = try {
-        http.request(method, url, headers, null)
+        withTimeoutOrNull(timeoutMs) { http.request(method, url, headers, null) }
+            ?: null.also { failures++ }
     } catch (error: CancellationException) {
         throw error
     } catch (error: Exception) {
+        failures++
         null
     }
 
@@ -67,6 +83,9 @@ class Net(private val http: HttpClientAPI) {
         )
     }
 }
+
+/** How long one request to a lossless host may take before it counts as dead. */
+const val REQUEST_TIMEOUT_MS = 8_000L
 
 /** Percent-encodes a query parameter value (RFC 3986 unreserved characters kept). */
 fun encode(value: String): String {

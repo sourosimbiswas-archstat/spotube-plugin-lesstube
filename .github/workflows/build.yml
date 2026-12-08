@@ -47,13 +47,13 @@ jobs:
       # exactly that name, and must not be offered a build they cannot load.
       # Spotube 6 takes any *.smplug asset.
       - name: Name the package
-        run: cp lossless_sources/build/distributions/plugin-production.smplug lossless-sources.smplug
+        run: cp lossless_sources/build/distributions/plugin-production.smplug lesstube.smplug
 
       - name: Verify package contents
         run: |
           python3 - <<'PY'
           import json, sys, zipfile
-          archive = zipfile.ZipFile("lossless-sources.smplug")
+          archive = zipfile.ZipFile("lesstube.smplug")
           names = archive.namelist()
           print("package contents:", names)
           missing = [f for f in ("plugin.json", "logo.png") if f not in names]
@@ -79,8 +79,8 @@ jobs:
       - name: Upload plugin archive
         uses: actions/upload-artifact@v4
         with:
-          name: lossless-sources-${{ steps.meta.outputs.version }}
-          path: lossless-sources.smplug
+          name: lesstube-${{ steps.meta.outputs.version }}
+          path: lesstube.smplug
           if-no-files-found: error
 
       - name: Publish release ${{ steps.meta.outputs.version }}
@@ -94,4 +94,4 @@ jobs:
           omitNameDuringUpdate: true
           allowUpdates: true
           replacesArtifacts: true
-          artifacts: lossless-sources.smplug
+          artifacts: lesstube.smplug

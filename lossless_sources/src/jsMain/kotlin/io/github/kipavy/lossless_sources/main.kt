@@ -1,6 +1,8 @@
 package io.github.kipavy.lossless_sources
 
 import app.cash.zipline.Zipline
+import io.github.kipavy.lossless_sources.audio.FallbackAudioAPI
+import io.github.kipavy.lossless_sources.audio.NewPipeYouTube
 import io.github.kipavy.lossless_sources.audio.RealAudioAPI
 import io.github.kipavy.lossless_sources.core.Net
 import io.github.kipavy.lossless_sources.core.RealCoreAPI
@@ -8,6 +10,8 @@ import io.github.kipavy.lossless_sources.core.SourceStore
 import org.spotube.plugin_interfaces.core.runPluginInitialized
 import org.spotube.plugin_interfaces.host_apis.HttpClientAPI
 import org.spotube.plugin_interfaces.host_apis.HttpClientAPI_SERVICE_NAME
+import org.spotube.plugin_interfaces.host_apis.NewPipeAPI
+import org.spotube.plugin_interfaces.host_apis.NewPipeAPI_SERVICE_NAME
 import org.spotube.plugin_interfaces.host_apis.PersistedStorageAPI
 import org.spotube.plugin_interfaces.host_apis.PersistedStorageAPI_SERVICE_NAME
 import org.spotube.plugin_interfaces.plugin_apis.audio.AudioAPI
@@ -23,11 +27,15 @@ fun main() {
     runPluginInitialized {
         val http = zipline.take<HttpClientAPI>(HttpClientAPI_SERVICE_NAME)
         val storage = zipline.take<PersistedStorageAPI>(PersistedStorageAPI_SERVICE_NAME)
+        val newPipe = zipline.take<NewPipeAPI>(NewPipeAPI_SERVICE_NAME)
 
         val net = Net(http)
         val store = SourceStore(net, storage)
 
         zipline.bind<CoreAPI>(CoreAPI_SERVICE_NAME, RealCoreAPI(net))
-        zipline.bind<AudioAPI>(AudioAPI_SERVICE_NAME, RealAudioAPI(net, store))
+        zipline.bind<AudioAPI>(
+            AudioAPI_SERVICE_NAME,
+            FallbackAudioAPI(RealAudioAPI(net, store), NewPipeYouTube(newPipe), losslessFailures = { net.failures }),
+        )
     }
 }
