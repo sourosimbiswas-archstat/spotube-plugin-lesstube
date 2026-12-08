@@ -33,7 +33,7 @@ class AudioRoutingTest {
             body = """{"tracks":[${monochromeItem("7", "One More Time", "Daft Punk", 320_357, "GBDUW0000053")}]}""",
         )
         // ~2.4 Mbit/s average: beyond 24-bit/44.1, so reported as 96 kHz.
-        http.status(HttpMethod.Head, "$MONO/track/7", 200, mapOf("Content-Length" to "96000000"))
+        http.status(HttpMethod.Get, "$MONO/track/7", 200, mapOf("Content-Length" to "96000000"))
 
         val result = api(http).getStreamsByTrack(daftPunk)
 
@@ -53,7 +53,7 @@ class AudioRoutingTest {
             HttpMethod.Get, "$MONO/search/tracks",
             body = """{"tracks":[${monochromeItem("7", "One More Time", "Daft Punk", 320_357)}]}""",
         )
-        http.status(HttpMethod.Head, "$MONO/track/7", 404)
+        http.status(HttpMethod.Get, "$MONO/track/7", 404)
         http.json(HttpMethod.Get, "$HIFI/search/", body = """{"data":{"items":[${hifiItem(42, "One More Time", "Daft Punk", 320, "GBDUW0000053")}]}}""")
         http.json(HttpMethod.Get, "$HIFI/track/?id=42&quality=HI_RES_LOSSLESS", body = btsTrack("https://cdn.test/42.flac"))
         http.json(HttpMethod.Get, "$HIFI/track/?id=42&quality=LOSSLESS", body = btsTrack("https://cdn.test/42.flac"))
@@ -97,7 +97,7 @@ class AudioRoutingTest {
             HttpMethod.Get, "$MONO/search/tracks",
             body = """{"tracks":[${monochromeItem("1", "One More Time", "Some Cover Band", 320_000)},${monochromeItem("2", "One More Time", "Daft Punk", 600_000)}]}""",
         )
-        http.status(HttpMethod.Head, "$MONO/track/", 200)
+        http.status(HttpMethod.Get, "$MONO/track/", 200)
 
         assertTrue(api(http).getStreamsByTrack(daftPunk).isEmpty())
     }
@@ -112,7 +112,7 @@ class AudioRoutingTest {
     @Test
     fun savedMatchIsResolvedAgainstItsSource() = runTest {
         val http = FakeHttp()
-        http.status(HttpMethod.Head, "$MONO/track/7", 200, mapOf("content-length" to "40000000"))
+        http.status(HttpMethod.Get, "$MONO/track/7", 200, mapOf("content-length" to "40000000"))
         val saved = AudioSource.Basic("v3:monochrome:7:320357", "One More Time", "Daft Punk", null, emptyList(), null, 1f)
 
         val streamed = api(http).getStreamsOfAudioSource(saved).single()
@@ -130,7 +130,7 @@ class AudioRoutingTest {
     @Test
     fun matchSavedByAnOlderReleaseIsRematched() = runTest {
         val http = FakeHttp()
-        http.status(HttpMethod.Head, "$MONO/track/7", 200, mapOf("content-length" to "40000000"))
+        http.status(HttpMethod.Get, "$MONO/track/7", 200, mapOf("content-length" to "40000000"))
         val saved = AudioSource.Basic("monochrome:7:320357", "Monoco", "Lorien Testard", null, emptyList(), null, 1f)
         assertTrue(api(http).getStreamsOfAudioSource(saved).isEmpty())
         // 2.1.0 could still pair a YouTube-style title with the wrong song.
@@ -149,10 +149,40 @@ class AudioRoutingTest {
                 """${monochromeItem("3", "Monoco", "Lorien Testard", 190_000)}]}""",
         )
         // The right file is down: the others must not stand in for it.
-        http.status(HttpMethod.Head, "$MONO/track/1", 404)
-        http.status(HttpMethod.Head, "$MONO/track/", 200)
+        http.status(HttpMethod.Get, "$MONO/track/1", 404)
+        http.status(HttpMethod.Get, "$MONO/track/", 200)
 
         assertTrue(api(http).getStreamsByTrack(wanted).isEmpty())
-        assertTrue(http.calls.none { it == "HEAD $MONO/track/2" || it == "HEAD $MONO/track/3" })
+        assertTrue(http.calls.none { it == "GET $MONO/track/2" || it == "GET $MONO/track/3" })
+    }
+
+    @Test
+    fun sampleRateComesFromTheFlacHeaderAndReasksStayOffTheNetwork() = runTest {
+        val http = FakeHttp()
+        // Bytes 18-19 of a real 24-bit/96 kHz Monochrome file (0x17 0x70); its average
+        // bitrate alone (2.07 Mbit/s) reads as 44.1 kHz.
+        http.on(HttpMethod.Get, "$MONO/track/7") {
+            HttpResponse(206, mapOf("content-range" to "bytes 18-19/42572495"), "\u0017p")
+        }
+        val api = api(http)
+        val saved = AudioSource.Basic("v3:monochrome:7:164318", "Shor-Gul", "Swanand Kirkire", null, emptyList(), null, 1f)
+
+        repeat(3) {
+            val stream = assertIs<AudioStream.Lossless>(api.getStreamsOfAudioSource(saved).single().streams.single())
+            assertEquals(96_000, stream.sampleRate)
+        }
+        assertEquals(1, http.calls.count { it.startsWith("GET $MONO/track/7") })
+    }
+
+    @Test
+    fun headerBytesMangledByTextDecodingStillGiveTheRate() {
+        // 44.1 kHz is 0x0A 0xC4: the host's UTF-8 decoding turns 0xC4 into U+FFFD.
+        assertEquals(44_100, Monochrome.sampleRateFromHeader("\n\uFFFD"))
+        assertEquals(48_000, Monochrome.sampleRateFromHeader("\u000B\uFFFD"))
+        assertEquals(192_000, Monochrome.sampleRateFromHeader("\u002E\uFFFD"))
+        // Not a FLAC header (byte 19 contradicts byte 18), or not 2 bytes: fall back to the guess.
+        assertEquals(null, Monochrome.sampleRateFromHeader("\u0017x"))
+        assertEquals(null, Monochrome.sampleRateFromHeader("\n"))
+        assertEquals(null, Monochrome.sampleRateFromHeader(""))
     }
 }

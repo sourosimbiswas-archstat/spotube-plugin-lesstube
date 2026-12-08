@@ -56,22 +56,36 @@ class Monochrome(
     }
 
     /**
+     * Spotube re-asks for a track's stream every time its 30s URL cache lapses and the
+     * player reconnects (after any stall). The file URL never expires, so answer those
+     * from memory: a network check there kept the player waiting past its read timeout.
+     * shortcut: grows by one small entry per track played this session; bound it if
+     * sessions ever run to many thousands of tracks.
+     */
+    private val known = mutableMapOf<String, AudioStream>()
+
+    /**
      * Checks the file answers before handing it to the player, which streams the
      * URL itself: a transient 521 there would be a track that silently does not
-     * play. A HEAD costs no audio. The host sits behind Cloudflare and a 5xx on
+     * play. The check reads 2 bytes of the file, the FLAC header's sample rate.
+     * The host sits behind Cloudflare and a 5xx on
      * one request is routinely gone on the next, so 5xx is retried with backoff;
      * 4xx means this host does not have the file.
      */
     override suspend fun streams(ref: String, durationMs: Long, bases: List<String>): List<AudioStream> {
+        known[ref]?.let { return listOf(it) }
         for (base in bases) {
             val url = "$base/track/$ref"
             var attempt = 0
             while (true) {
-                val res = net.head(url)
+                val res = net.get(url, RATE_BYTES)
                 val code = res?.statusCode ?: 0
                 if (res != null && (code == 200 || code == 206)) {
-                    val size = res.header("content-length")?.trim()?.toLongOrNull() ?: 0L
-                    return listOf(flacStream(url, size, durationMs))
+                    // 206 says "bytes 18-19/<total>"; a host ignoring Range sends the whole file (200).
+                    val size = (res.header("content-range")?.substringAfterLast('/') ?: res.header("content-length"))
+                        ?.trim()?.toLongOrNull() ?: 0L
+                    val rate = if (code == 206) sampleRateFromHeader(res.body) else null
+                    return listOf(flacStream(url, size, durationMs, rate).also { known[ref] = it })
                 }
                 if ((code == 0 || code >= 500) && attempt < retryDelaysMs.size) {
                     delay(retryDelaysMs[attempt])
@@ -91,18 +105,37 @@ class Monochrome(
         /** Uncompressed 24-bit/44.1 kHz stereo PCM: a file averaging above it cannot be 44.1 kHz. */
         const val HIRES_PCM_BITRATE = 2_116_800L
 
+        /** FLAC STREAMINFO bytes 18-19: the top 16 of the 20-bit sample rate ("fLaC" + block header come first). */
+        private val RATE_BYTES = mapOf("Range" to "bytes=18-19", "User-Agent" to "spotube-plugin-lossless-sources")
+
+        /** The standard rates by their top byte; the host hands bodies over as UTF-8 text, so only bytes < 0x80 survive. */
+        private val RATES = listOf(44_100, 48_000, 88_200, 96_000, 176_400, 192_000).associateBy { it shr 12 }
+
         /**
-         * The host sends no quality fields, so the sample rate is read off the
-         * file's real average bitrate, as the least resolution that bitrate
-         * implies. That never overstates.
+         * The sample rate from header bytes 18-19, or null if they are not a standard rate.
+         * Byte 18 is always ASCII for these rates; byte 19 checks it when it arrived intact.
          */
-        fun flacStream(url: String, sizeBytes: Long, durationMs: Long): AudioStream.Lossless {
+        fun sampleRateFromHeader(body: String?): Int? {
+            if (body == null || body.length != 2) return null
+            val rate = RATES[body[0].code] ?: return null
+            val second = body[1].code
+            val expected = (rate shr 4) and 0xff
+            val intact = if (second < 0x80) second == expected else expected >= 0x80
+            return rate.takeIf { intact }
+        }
+
+        /**
+         * The sample rate from the file's header when known. Otherwise it is read off
+         * the file's real average bitrate, as the least resolution that bitrate
+         * implies, which understates hi-res files that compress well.
+         */
+        fun flacStream(url: String, sizeBytes: Long, durationMs: Long, sampleRate: Int? = null): AudioStream.Lossless {
             val bitrate = if (sizeBytes > 0 && durationMs > 0) sizeBytes * 8 * 1000 / durationMs else CD_PCM_BITRATE
             return AudioStream.Lossless(
                 url = url,
                 codec = "flac",
                 container = "flac",
-                sampleRate = if (bitrate > HIRES_PCM_BITRATE) 96_000 else 44_100,
+                sampleRate = sampleRate ?: if (bitrate > HIRES_PCM_BITRATE) 96_000 else 44_100,
                 channels = 2,
             )
         }
