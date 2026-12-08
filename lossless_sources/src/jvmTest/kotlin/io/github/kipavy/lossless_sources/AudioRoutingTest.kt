@@ -157,7 +157,7 @@ class AudioRoutingTest {
     }
 
     @Test
-    fun sampleRateComesFromTheFlacHeaderAndReasksStayOffTheNetwork() = runTest {
+    fun sampleRateComesFromTheFlacHeaderAndEveryAskIsLive() = runTest {
         val http = FakeHttp()
         // Bytes 18-19 of a real 24-bit/96 kHz Monochrome file (0x17 0x70); its average
         // bitrate alone (2.07 Mbit/s) reads as 44.1 kHz.
@@ -171,7 +171,8 @@ class AudioRoutingTest {
             val stream = assertIs<AudioStream.Lossless>(api.getStreamsOfAudioSource(saved).single().streams.single())
             assertEquals(96_000, stream.sampleRate)
         }
-        assertEquals(1, http.calls.count { it.startsWith("GET $MONO/track/7") })
+        // Spotube keeps the link and asks again only after it failed: that must check live.
+        assertEquals(3, http.calls.count { it.startsWith("GET $MONO/track/7") })
     }
 
     @Test

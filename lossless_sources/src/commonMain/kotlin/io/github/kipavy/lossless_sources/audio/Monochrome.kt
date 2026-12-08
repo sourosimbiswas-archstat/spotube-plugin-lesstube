@@ -56,24 +56,17 @@ class Monochrome(
     }
 
     /**
-     * Spotube re-asks for a track's stream every time its 30s URL cache lapses and the
-     * player reconnects (after any stall). The file URL never expires, so answer those
-     * from memory: a network check there kept the player waiting past its read timeout.
-     * shortcut: grows by one small entry per track played this session; bound it if
-     * sessions ever run to many thousands of tracks.
-     */
-    private val known = mutableMapOf<String, AudioStream>()
-
-    /**
      * Checks the file answers before handing it to the player, which streams the
      * URL itself: a transient 521 there would be a track that silently does not
      * play. The check reads 2 bytes of the file, the FLAC header's sample rate.
-     * The host sits behind Cloudflare and a 5xx on
-     * one request is routinely gone on the next, so 5xx is retried with backoff;
-     * 4xx means this host does not have the file.
+     * Always live: Spotube keeps the link and asks again only when it failed.
+     * The host sits behind Cloudflare and a 5xx on one request is routinely gone
+     * on the next, so 5xx is retried with backoff; 4xx means this host does not
+     * have the file.
+     * shortcut: a host ignoring Range would send the whole file here; fine while
+     * tracks.monochrome.st is the only Monochrome host.
      */
     override suspend fun streams(ref: String, durationMs: Long, bases: List<String>): List<AudioStream> {
-        known[ref]?.let { return listOf(it) }
         for (base in bases) {
             val url = "$base/track/$ref"
             var attempt = 0
@@ -85,7 +78,7 @@ class Monochrome(
                     val size = (res.header("content-range")?.substringAfterLast('/') ?: res.header("content-length"))
                         ?.trim()?.toLongOrNull() ?: 0L
                     val rate = if (code == 206) sampleRateFromHeader(res.body) else null
-                    return listOf(flacStream(url, size, durationMs, rate).also { known[ref] = it })
+                    return listOf(flacStream(url, size, durationMs, rate))
                 }
                 if ((code == 0 || code >= 500) && attempt < retryDelaysMs.size) {
                     delay(retryDelaysMs[attempt])

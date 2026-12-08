@@ -14,7 +14,7 @@ spotubePlugin {
     // LessTube: kipavy's Lossless Sources merged with Spotube's NewPipe YouTube source.
     // name + author form the plugin id, so this never replaces kipavy's own plugin.
     name = "LessTube"
-    version = "0.1.1"
+    version = "0.1.2"
     // 0.2.0 is the host API that exposes NewPipe (Spotube 6.1.0+).
     apiVersion = "0.2.0"
     description = "Lossless FLAC first (Monochrome, hifi-api), YouTube via Spotube's NewPipe when no " +

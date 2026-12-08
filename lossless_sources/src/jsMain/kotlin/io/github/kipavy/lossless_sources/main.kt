@@ -35,7 +35,7 @@ fun main() {
         zipline.bind<CoreAPI>(CoreAPI_SERVICE_NAME, RealCoreAPI(net))
         zipline.bind<AudioAPI>(
             AudioAPI_SERVICE_NAME,
-            FallbackAudioAPI(RealAudioAPI(net, store), NewPipeYouTube(newPipe), losslessFailures = { net.failures }),
+            FallbackAudioAPI(RealAudioAPI(net, store), NewPipeYouTube(newPipe), storage, losslessFailures = { net.failures }),
         )
     }
 }
